@@ -5,10 +5,12 @@
   min-height: var(--gc-control-height);
   padding: 8px 15px;
   border: 1px solid transparent;
-  border-radius: var(--gc-radius);
+  border-radius: var(--gc-radius-btn, var(--gc-radius));
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -17,6 +19,9 @@
   transition:
     background var(--gc-duration),
     scale var(--gc-press-duration) var(--gc-press-easing);
+}
+.gc-button:active:not(:disabled) {
+  scale: var(--gc-press-scale);
 }
 .gc-button-primary {
   background: var(--gc-accent);
@@ -88,7 +93,7 @@
   color: var(--gc-text-muted);
 }
 .gc-link {
-  color: var(--gc-accent);
+  color: var(--gc-accent-text, var(--gc-accent));
   text-underline-offset: 3px;
 }
 .gc-field {
@@ -253,12 +258,28 @@
   scale: var(--gc-press-scale);
 }
 .gc-checkbox-input {
-  border-radius: var(--gc-radius-sm);
+  border-radius: 6px;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    scale var(--gc-press-duration) var(--gc-press-easing);
 }
 .gc-checkbox-input:checked,
 .gc-checkbox-input:indeterminate {
   border-color: var(--gc-accent);
   background: var(--gc-accent);
+  animation: gc-check-pop var(--gc-duration) var(--gc-press-easing);
+}
+@keyframes gc-check-pop {
+  0% {
+    scale: 0.88;
+  }
+  55% {
+    scale: 1.08;
+  }
+  100% {
+    scale: 1;
+  }
 }
 .gc-checkbox-input:checked:before,
 .gc-checkbox-input:indeterminate:before {
@@ -266,10 +287,10 @@
   position: absolute;
   width: 14px;
   height: 14px;
-  left: 1px;
-  top: 1px;
+  inset: 0;
+  margin: auto;
   background: var(--gc-on-accent);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m5 12 4 4L19 6' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.2L6.4 11.6L13 4.8' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
 .gc-checkbox-input:indeterminate:before {
@@ -327,16 +348,21 @@
   top: 3px;
   width: 18px;
   height: 18px;
-  border-radius: 50%;
+  border-radius: 999px;
   background: var(--gc-surface);
   scale: 1;
   transition:
-    translate var(--gc-duration),
+    translate var(--gc-duration) var(--gc-press-easing),
+    width var(--gc-press-duration) var(--gc-ease-out, ease-out),
     scale var(--gc-press-duration) var(--gc-press-easing);
 }
 .gc-choice:active > .gc-switch:not(:disabled):before,
 .gc-switch:active:not(:disabled):before {
-  scale: var(--gc-press-scale);
+  width: 22px;
+}
+.gc-choice:active > .gc-switch:checked:not(:disabled):before,
+.gc-switch:checked:active:not(:disabled):before {
+  translate: 12px;
 }
 .gc-switch:checked {
   background: var(--gc-accent) !important;

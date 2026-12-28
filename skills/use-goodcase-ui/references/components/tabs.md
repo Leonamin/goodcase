@@ -64,9 +64,9 @@ radix-ui, react, react-dom
 
 - TabsItem: assets/src/components/overlays/tabs.tsx:11-19
 - TabItem: assets/src/components/overlays/tabs.tsx:20-20
-- TabsVariant: assets/src/components/overlays/tabs.tsx:21-21
-- TabsProps: assets/src/components/overlays/tabs.tsx:22-29
-- Tabs: assets/src/components/overlays/tabs.tsx:139-305
+- TabsVariant: assets/src/components/overlays/tabs.tsx:21-26
+- TabsProps: assets/src/components/overlays/tabs.tsx:27-34
+- Tabs: assets/src/components/overlays/tabs.tsx:144-310
 
 ## 이식
 

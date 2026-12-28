@@ -1,4 +1,12 @@
-import type { ReactNode, RefObject, KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Dialog as RDialog } from "radix-ui";
 import { X } from "lucide-react";
 
@@ -14,6 +22,7 @@ export type DialogProps = {
   initialFocusRef?: RefObject<HTMLElement | null>;
   className?: string;
   shouldCloseOnEscape?: boolean;
+  isSwipeDismissible?: boolean;
 };
 
 function loopModalFocus(event: KeyboardEvent<HTMLDivElement>) {
@@ -64,16 +73,66 @@ function Modal({
   initialFocusRef,
   className,
   shouldCloseOnEscape = true,
+  isSwipeDismissible = true,
   isDrawer = false,
 }: DialogProps & { isDrawer?: boolean }) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = isOpen !== undefined;
+  const isCurrentOpen = isControlled ? isOpen : internalOpen;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const dragStartYRef = useRef(0);
+  const dragOffsetYRef = useRef(0);
+  const isDraggingRef = useRef(false);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!isControlled) setInternalOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  };
+
+  useEffect(() => {
+    if (!isDrawer || !isCurrentOpen) return;
+    document.documentElement.dataset.gcSheetOpen = "true";
+    return () => {
+      delete document.documentElement.dataset.gcSheetOpen;
+    };
+  }, [isDrawer, isCurrentOpen]);
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!isDrawer || !isSwipeDismissible) return;
+    isDraggingRef.current = true;
+    dragStartYRef.current = event.clientY;
+    dragOffsetYRef.current = 0;
+    contentRef.current?.classList.add("is-dragging");
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current || !contentRef.current) return;
+    const offsetY = Math.max(0, event.clientY - dragStartYRef.current);
+    dragOffsetYRef.current = offsetY;
+    contentRef.current.style.transform = `translate(0, ${offsetY}px)`;
+  };
+
+  const handlePointerEnd = () => {
+    if (!isDraggingRef.current || !contentRef.current) return;
+    isDraggingRef.current = false;
+    contentRef.current.classList.remove("is-dragging");
+    contentRef.current.style.transform = "";
+    if (dragOffsetYRef.current > 72) {
+      handleOpenChange(false);
+    }
+    dragOffsetYRef.current = 0;
+  };
+
   return (
-    <RDialog.Root open={isOpen} onOpenChange={onOpenChange}>
+    <RDialog.Root open={isCurrentOpen} onOpenChange={handleOpenChange}>
       {trigger && <RDialog.Trigger asChild>{trigger}</RDialog.Trigger>}
       <RDialog.Portal>
         <RDialog.Overlay
           className={`gc-modal-overlay${isDrawer ? " gc-drawer-overlay" : ""}`}
         />
         <RDialog.Content
+          ref={contentRef}
           className={`gc-modal ${isDrawer ? "gc-drawer" : ""} ${className ?? ""}`}
           {...(!description ? { "aria-describedby": undefined } : {})}
           onKeyDownCapture={loopModalFocus}
@@ -90,6 +149,18 @@ function Modal({
             if (!shouldCloseOnOutsideClick) event.preventDefault();
           }}
         >
+          {isDrawer && isSwipeDismissible && (
+            <div
+              className="gc-drawer-handle-area"
+              aria-hidden="true"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
+            >
+              <span className="gc-drawer-handle" />
+            </div>
+          )}
           <header>
             <RDialog.Title>{title}</RDialog.Title>
             {description && (

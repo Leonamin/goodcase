@@ -63,7 +63,7 @@
   cursor: not-allowed;
 }
 .gc-tabs-trigger[data-state="active"] {
-  color: var(--gc-accent);
+  color: var(--gc-accent-text, var(--gc-accent));
   font-weight: 600;
 }
 .gc-tabs-label,
@@ -102,7 +102,7 @@
 }
 .gc-tabs-trigger[data-state="active"] .gc-tabs-badge {
   background: var(--gc-accent-soft);
-  color: var(--gc-accent);
+  color: var(--gc-accent-text, var(--gc-accent));
 }
 .gc-tabs .gc-tabs-badge-dot {
   min-width: var(--gc-tab-dot-size);
@@ -240,8 +240,27 @@
   color: var(--gc-text);
 }
 .gc-tabs-segmented .gc-tabs-trigger[data-state="active"]:hover,
+.gc-tabs-pill .gc-tabs-trigger[data-state="active"]:hover,
 .gc-tabs-bottom .gc-tabs-trigger[data-state="active"]:hover {
   background: transparent;
+}
+/* Trackless sliding pill tabs: avoids nested box-in-box containers inside sheets/cards */
+.gc-tabs-pill .gc-tabs-list {
+  gap: var(--gc-space-1);
+}
+.gc-tabs-pill .gc-tabs-trigger {
+  border-radius: var(--gc-radius-btn, var(--gc-radius));
+}
+.gc-tabs-pill .gc-tabs-indicator {
+  background: var(--gc-accent);
+  border-radius: var(--gc-radius-btn, var(--gc-radius));
+}
+.gc-tabs-pill .gc-tabs-trigger[data-state="active"] {
+  color: var(--gc-on-accent);
+}
+.gc-tabs-pill .gc-tabs-trigger[data-state="active"] .gc-tabs-badge {
+  background: var(--gc-accent-hover);
+  color: var(--gc-on-accent);
 }
 .gc-tabs-bottom .gc-tabs-list {
   border-top: 1px solid var(--gc-border);

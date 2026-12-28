@@ -54,10 +54,10 @@ lucide-react, radix-ui, react, react-dom
 
 ## 코드 위치
 
-- DialogProps: assets/src/components/overlays/dialog.tsx:5-17
-- Dialog: assets/src/components/overlays/dialog.tsx:109-111
-- Drawer: assets/src/components/overlays/dialog.tsx:112-114
-- DialogClose: assets/src/components/overlays/dialog.tsx:115-117
+- DialogProps: assets/src/components/overlays/dialog.tsx:13-26
+- Dialog: assets/src/components/overlays/dialog.tsx:180-182
+- Drawer: assets/src/components/overlays/dialog.tsx:183-185
+- DialogClose: assets/src/components/overlays/dialog.tsx:186-188
 
 ## 이식
 

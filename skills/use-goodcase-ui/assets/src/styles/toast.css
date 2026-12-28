@@ -44,7 +44,8 @@
   box-shadow: var(--gc-toast-shadow, 0 3px 10px #1720331f);
   padding: 0;
   overflow: visible;
-  animation: gc-toast-enter-up var(--gc-toast-enter-duration) ease both;
+  animation: gc-toast-enter-up var(--gc-toast-enter-duration)
+    var(--gc-toast-enter-easing, ease) both;
 }
 .gc-toast[data-direction="down"] {
   animation-name: gc-toast-enter-down;

@@ -372,6 +372,35 @@
   border-radius: var(--gc-radius);
   font-size: var(--gc-text-sm);
 }
+.gc-app-shell {
+  transform-origin: center top;
+  transition:
+    transform var(--gc-drawer-enter-duration) var(--gc-drawer-enter-easing),
+    border-radius var(--gc-drawer-enter-duration) var(--gc-drawer-enter-easing);
+}
+[data-gc-sheet-open="true"] .gc-app-shell {
+  transform: scale(0.975) translateY(4px);
+  border-radius: var(--gc-radius-lg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gc-app-shell,
+  [data-gc-sheet-open="true"] .gc-app-shell {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+.gc-drawer-handle-area {
+  display: none;
+}
+.gc-drawer-handle {
+  width: 44px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--gc-border);
+}
+.gc-drawer.is-dragging {
+  transition: none !important;
+}
 @media (max-width: 600px) {
   .gc-drawer {
     --gc-drawer-offset-x: 0%;
@@ -381,6 +410,20 @@
     width: 100%;
     height: 80dvh;
     border-radius: var(--gc-radius-lg) var(--gc-radius-lg) 0 0;
+  }
+  .gc-drawer-handle-area {
+    display: flex;
+    justify-content: center;
+    padding: 10px 0 2px;
+    touch-action: none;
+    cursor: grab;
+    flex-shrink: 0;
+  }
+  .gc-drawer-handle-area:active {
+    cursor: grabbing;
+  }
+  .gc-drawer header {
+    padding-top: var(--gc-space-3);
   }
   .gc-modal header,
   .gc-modal-body {

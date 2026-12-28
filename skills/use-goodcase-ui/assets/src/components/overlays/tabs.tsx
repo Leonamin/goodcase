@@ -18,7 +18,12 @@ export type TabsItem = {
   isDisabled?: boolean;
 };
 export type TabItem = TabsItem;
-export type TabsVariant = "underline" | "adaptive" | "segmented" | "bottom";
+export type TabsVariant =
+  | "underline"
+  | "adaptive"
+  | "segmented"
+  | "pill"
+  | "bottom";
 export type TabsProps = {
   items: TabsItem[];
   defaultValue?: string;
