@@ -1,12 +1,38 @@
 #!/usr/bin/env node
-// ui-check: 키보드로 페이지를 순회하며 포커스 표시 불변식을 측정한다. 컴포넌트·파일 이름은 모른다.
+// ui-check: 실행 중인 페이지를 순회하며 포커스·조작 기준점·강조색 역할 불변식을 계산된 스타일로 측정한다. 컴포넌트·파일 이름은 모른다.
 // 사용: node check.mjs <url> [url...] [--crawl <css>] [--scope <css>] [--inject-css <css>] [--max 150]
 //   --crawl <css>: 첫 url에서 selector에 맞는 a[href]를 모아 같은 출처의 페이지로 모두 검사
-//   --scope <css>: 이 영역 안에서만 Tab 순회(사이드바 등 제외)
+//   --scope <css>: 이 영역 안에서만 순회·검사(사이드바 등 제외)
 //   --inject-css : 로드 후 마지막에 CSS 추가(로드 순서가 바뀐 상황 재현용)
-// 불변식: focus-clipped(링이 overflow 조상에 잘림), focus-invisible(링도 대체 표시도 없음)
-// ponytail: 좌표 기반 근사(transform·clip-path 무시). 거짓 양성이 나오면 그 불변식만 고친다.
-import { chromium } from "@playwright/test";
+// 불변식:
+//   focus-clipped        : 포커스 링이 overflow 조상 경계를 넘음
+//   focus-invisible      : 포커스 링도, 포커스 해제 대비 스타일 변화도 없음
+//   tab-anchor-shift     : 같은 tablist의 탭을 전환할 때 탭 바의 화면 좌표·폭이 이동함
+//   accent-role-collision: 한 구역 내 같은 채운 강조색이 실행 버튼과 선택 탭·읽기 전용 뱃지에 중복됨
+// 근사 주의: 좌표 기반 근사(transform·clip-path 무시). 거짓 양성이 나오면 그 불변식만 고친다.
+import { createRequire } from "node:module";
+
+async function loadChromium() {
+  const candidates = ["@playwright/test", "playwright", "playwright-core"];
+  for (const base of [`${process.cwd()}/package.json`, import.meta.url]) {
+    let req;
+    try { req = createRequire(base); } catch { continue; }
+    for (const pkg of candidates) {
+      try {
+        const mod = req(pkg);
+        if (mod?.chromium) return mod.chromium;
+      } catch { /* try next */ }
+    }
+  }
+  for (const pkg of candidates) {
+    try {
+      const mod = await import(pkg);
+      if (mod?.chromium) return mod.chromium;
+    } catch { /* try next */ }
+  }
+  console.error("Playwright를 찾을 수 없습니다(@playwright/test 또는 playwright 필요).");
+  process.exit(2);
+}
 
 const args = process.argv.slice(2);
 const opt = (name, fallback) => {
@@ -19,7 +45,7 @@ const scope = opt("--scope");
 const max = Number(opt("--max", 150));
 let urls = args;
 if (!urls.length) {
-  console.error("usage: check.mjs <url...> [--crawl css] [--inject-css css] [--max n]");
+  console.error("usage: check.mjs <url...> [--crawl css] [--scope css] [--inject-css css] [--max n]");
   process.exit(2);
 }
 
@@ -28,6 +54,10 @@ const HINTS = {
     "링이 overflow 컨테이너 경계를 넘는다. 컨테이너에 링 크기 이상 padding을 주거나, 해당 요소에 outline-offset:-2px(안쪽)를 쓰거나, 링 대신 배경·테두리 표시를 쓴다.",
   "focus-invisible":
     "포커스 시 링도 스타일 변화도 없다. :focus-visible 링 또는 배경·테두리 변화를 추가한다. outline:none이 있다면 전역 :focus-visible과의 특이도·로드 순서를 확인한다.",
+  "tab-anchor-shift":
+    "같은 계층의 탭을 바꿀 때 탭 바 위치나 폭이 움직인다. 패널 본문에 고정 높이나 min-height를 두고, 미사용 버튼은 숨기기보다 비활성화해 조작 기준점을 고정한다.",
+  "accent-role-collision":
+    "한 구역에서 진한 채운 강조색을 실행 버튼과 선택 탭·읽기 전용 뱃지에 같이 쓰고 있다. 진한 채움은 주요 실행 버튼 하나에만 남기고, 선택 상태·정보 뱃지는 연한 틴트나 테두리로 분리한다.",
 };
 
 // 페이지 안에서 실행: 현재 포커스 요소를 검사해 문제 목록을 돌려준다.
@@ -116,18 +146,159 @@ async function inspectFocus(scopeSel) {
   return { problems, key: label + r.x.toFixed(0) + r.y.toFixed(0), hasPopup: (active.getAttribute("aria-haspopup") || "false") !== "false" || active.getAttribute("role") === "combobox", isCombobox: active.getAttribute("role") === "combobox" };
 }
 
-const browser = await chromium.launch();
+// 페이지 안에서 실행: tablist 전환 시 기준점 이동과 구역 내 강조색 역할 충돌을 측정한다.
+async function inspectLayoutAndAccent(scopeSel) {
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const root = scopeSel ? document.querySelector(scopeSel) : document.body;
+  if (!root) return { problems: [], tablists: 0 };
+
+  const describe = (el) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += `#${el.id}`;
+    const cls = [...el.classList].slice(0, 2).join(".");
+    if (cls) s += `.${cls}`;
+    const role = el.getAttribute("role");
+    return role ? `${s}[role=${role}]` : s;
+  };
+  const visible = (el) => {
+    const c = getComputedStyle(el);
+    if (c.display === "none" || c.visibility === "hidden" || parseFloat(c.opacity) < 0.05) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 4 && r.height >= 4;
+  };
+  const parseRgba = (str) => {
+    const m = str && str.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/);
+    if (!m) return null;
+    return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+  };
+  // 무채색·크림·연한 틴트가 아닌, 뚜렷한 채운 강조색인지 판별
+  const isStrongAccent = (bg) => {
+    const c = parseRgba(bg);
+    if (!c || c.a < 0.75) return false;
+    const max = Math.max(c.r, c.g, c.b);
+    const min = Math.min(c.r, c.g, c.b);
+    const chroma = max - min;
+    const lum = (c.r * 0.299 + c.g * 0.587 + c.b * 0.114) / 255;
+    return chroma >= 45 && lum <= 0.84;
+  };
+
+  const problems = [];
+
+  // 1. tab-anchor-shift: 같은 tablist의 탭을 차례로 눌러 탭 바 좌표·폭 변동을 측정
+  const tablists = [...root.querySelectorAll('[role="tablist"]')].filter(visible);
+  for (const list of tablists) {
+    const tabs = [...list.querySelectorAll('[role="tab"]')].filter((t) => visible(t) && !t.disabled);
+    if (tabs.length < 2) continue;
+    const initialTab = tabs.find((t) => t.getAttribute("aria-selected") === "true") ?? tabs[0];
+    const base = list.getBoundingClientRect();
+    for (const tab of tabs) {
+      tab.click();
+      await frame();
+      await frame();
+      const now = list.getBoundingClientRect();
+      const shifts = [];
+      if (Math.abs(now.top - base.top) > 2) shifts.push(`세로 ${(now.top - base.top) > 0 ? "+" : ""}${(now.top - base.top).toFixed(1)}px`);
+      if (Math.abs(now.left - base.left) > 2) shifts.push(`가로 ${(now.left - base.left) > 0 ? "+" : ""}${(now.left - base.left).toFixed(1)}px`);
+      if (Math.abs(now.width - base.width) > 4) shifts.push(`폭 ${(now.width - base.width) > 0 ? "+" : ""}${(now.width - base.width).toFixed(1)}px`);
+      if (shifts.length) {
+        const name = (tab.textContent || "").trim().slice(0, 20) || describe(tab);
+        problems.push({
+          rule: "tab-anchor-shift",
+          el: describe(list),
+          detail: `"${name}" 전환 시 탭 바 이동: ${shifts.join(", ")}`,
+        });
+      }
+    }
+    initialTab.click();
+    await frame();
+  }
+
+  // 2. accent-role-collision:
+  // 2-a) 같은 tablist 안에서 선택된 탭과 탭이 아닌 실행 버튼이 똑같은 진한 강조색을 공유하는지
+  for (const list of tablists) {
+    const selectedTabs = [...list.querySelectorAll('[role="tab"][aria-selected="true"]')].filter(visible);
+    const actionBtns = [...list.querySelectorAll("button")].filter(
+      (b) => visible(b) && b.getAttribute("role") !== "tab" && !b.disabled,
+    );
+    for (const tab of selectedTabs) {
+      const bg = getComputedStyle(tab).backgroundColor;
+      if (!isStrongAccent(bg)) continue;
+      for (const btn of actionBtns) {
+        if (getComputedStyle(btn).backgroundColor === bg) {
+          problems.push({
+            rule: "accent-role-collision",
+            el: describe(list),
+            detail: `선택 탭(${describe(tab)})과 실행 버튼(${describe(btn)})이 동일한 진한 강조색(${bg})을 공유`,
+          });
+        }
+      }
+    }
+  }
+
+  // 2-b) 같은 소형 컨테이너(알림·행 카드) 안에서 읽기 전용 뱃지와 실행 버튼이 같은 진한 강조색을 공유하며 높이가 다른지
+  const interactiveSel = 'button, a[href], input, select, textarea, [role="button"], [role="tab"], [role="switch"]';
+  const accented = [...root.querySelectorAll("*")].filter((el) => {
+    if (!visible(el)) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width > 360 || r.height > 72 || r.height < 14) return false;
+    return isStrongAccent(getComputedStyle(el).backgroundColor);
+  });
+  const buttons = accented.filter((el) => el.matches(interactiveSel));
+  const badges = accented.filter((el) => !el.matches(interactiveSel) && !el.closest(interactiveSel) && !el.querySelector(interactiveSel));
+
+  for (const badge of badges) {
+    const bg = getComputedStyle(badge).backgroundColor;
+    const br = badge.getBoundingClientRect();
+    for (const btn of buttons) {
+      if (getComputedStyle(btn).backgroundColor !== bg) continue;
+      const btr = btn.getBoundingClientRect();
+      if (Math.abs(btr.height - br.height) < 6) continue;
+      // 같은 작은 행/카드 조상을 공유하는지 확인
+      let shared = null;
+      for (let p = badge.parentElement; p && p !== root && p !== document.body; p = p.parentElement) {
+        if (p.contains(btn)) {
+          const pr = p.getBoundingClientRect();
+          if (pr.width <= 680 && pr.height <= 160) shared = p;
+          break;
+        }
+      }
+      if (shared) {
+        problems.push({
+          rule: "accent-role-collision",
+          el: describe(shared),
+          detail: `읽기 전용 뱃지(${describe(badge)}, ${Math.round(br.height)}px)와 버튼(${describe(btn)}, ${Math.round(btr.height)}px)이 동일한 진한 강조색(${bg})을 공유`,
+        });
+      }
+    }
+  }
+
+  return { problems, tablists: tablists.length };
+}
+
+const chromium = await loadChromium();
+let browser;
+try {
+  browser = await chromium.launch();
+} catch {
+  browser = await chromium.launch({ args: ["--no-sandbox"] });
+}
 const found = new Map(); // rule|el|detail -> url
 let visited = 0;
+let checkedTablists = 0;
+
+function recordProblems(list, label) {
+  for (const p of list ?? []) {
+    const k = `${p.rule}|${p.el}|${p.detail}`;
+    if (!found.has(k)) found.set(k, label);
+  }
+}
 
 async function walk(page, label) {
   const seen = new Set();
-  const record = (res) => {
-    for (const p of res.problems ?? []) {
-      const k = `${p.rule}|${p.el}|${p.detail}`;
-      if (!found.has(k)) found.set(k, label);
-    }
-  };
+  const extra = await page.evaluate(inspectLayoutAndAccent, scope);
+  checkedTablists += extra.tablists ?? 0;
+  recordProblems(extra.problems, label);
+
   if (scope)
     await page.evaluate((sel) => {
       const el = document.querySelector(sel);
@@ -140,7 +311,7 @@ async function walk(page, label) {
     if (res.done || seen.has(res.key)) break;
     seen.add(res.key);
     visited++;
-    record(res);
+    recordProblems(res.problems, label);
     if (res.hasPopup) {
       // 팝업 항목도 방향키로 순회한다
       await page.keyboard.press(res.isCombobox ? "ArrowDown" : "Enter");
@@ -151,7 +322,7 @@ async function walk(page, label) {
         if (sub.done || inner.has(sub.key) || seen.has(sub.key)) break;
         inner.add(sub.key);
         visited++;
-        record(sub);
+        recordProblems(sub.problems, label);
         await page.keyboard.press("ArrowDown");
         await page.waitForTimeout(30);
       }
@@ -180,5 +351,5 @@ for (const [k, url] of found) {
   const [rule, el, detail] = k.split("|");
   console.log(`FAIL ${rule}  ${el}\n  ${detail}\n  ${url}\n  힌트: ${HINTS[rule]}\n`);
 }
-console.log(`${visited}개 포커스 지점 검사, 문제 ${found.size}건`);
+console.log(`${visited}개 포커스 지점 · ${checkedTablists}개 탭 바 검사, 문제 ${found.size}건`);
 process.exit(found.size ? 1 : 0);
